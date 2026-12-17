@@ -41,7 +41,6 @@ class CategoryData:
     page = 1
     default_sorting = True
     is_noindex = False
-    parameters_mapping = defaultdict(list)
 
     def __init__(self, request, filter_string, menu, sort, page=1, products=None):
         self.request = request
@@ -53,8 +52,9 @@ class CategoryData:
         self.is_active_filter = False
         self.filters_set = set(filter_string.split('/'))
 
-        for item in ParameterValue.objects.all():
-            self.parameters_mapping[item.slug].append(item.id)
+        self.parameters_mapping = defaultdict(list)
+        for slug, value_id in ParameterValue.objects.values_list('slug', 'id'):
+            self.parameters_mapping[slug].append(value_id)
 
         for i, x in enumerate(Product.SORT_VARIANTS):
             if sort == x[0]:
