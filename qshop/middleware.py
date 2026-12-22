@@ -3,27 +3,23 @@ from .qshop_settings import REDIRECT_CLASS
 from sitemenu.sitemenu_settings import SERVER_CACHE_DIR
 
 
-class CurrencyMiddleware(object):
+class CurrencyMiddleware:
 
-    def process_request(self, request):
-        get_currency = request.GET.get('currency', None)
-        current_currency = None
-        if get_currency:
-            try:
-                current_currency = Currency.objects.get(code=get_currency)
-                request.session['currency'] = get_currency
-                Currency.set_default_currency(current_currency)
-                if SERVER_CACHE_DIR:
-                    request._server_cache = {'set_cookie': True}
+    def __init__(self, get_response):
+        self.get_response = get_response
 
-                return REDIRECT_CLASS(request.path)
-            except:
-                pass
-        if not current_currency:
-            try:
-                current_currency = Currency.objects.get(code=request.session['currency'])
-            except:
-                current_currency = Currency.get_default_currency()
-                request.session['currency'] = current_currency.code
+    def __call__(self, request):
+        currency_code = request.GET.get('currency')
+        if currency_code and Currency.objects.filter(code=currency_code).exists():
+            request.session['currency'] = currency_code
+            if SERVER_CACHE_DIR:
+                request._server_cache = {'set_cookie': True}
+            return REDIRECT_CLASS(request.path)
 
-        Currency.current_currency = current_currency
+        currency = Currency.objects.filter(code=request.session.get('currency')).first()
+        if currency is None:
+            currency = Currency.get_default_currency_notoverloadable()
+            request.session['currency'] = currency.code
+
+        with Currency.override(currency):
+            return self.get_response(request)

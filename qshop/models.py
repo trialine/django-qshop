@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal
 
 from django.db import models
@@ -20,6 +22,10 @@ import re
 from django.core.exceptions import ValidationError
 
 Menu = import_item(MENUCLASS)
+
+# Active currency of the current thread / async task. It must not live on the class:
+# requests served by several threads of one process would switch it for each other.
+_current_currency = ContextVar('qshop_current_currency', default=None)
 
 
 class PricingModel(object):
@@ -411,8 +417,6 @@ class CurrencyAbstract(models.Model):
     show_string = models.CharField(_('show string'), max_length=64)
     is_default = models.BooleanField(_('is default'), default=False)
 
-    current_currency = None
-
     class Meta:
         verbose_name = _('currency')
         verbose_name_plural = _('currencies')
@@ -435,16 +439,28 @@ class CurrencyAbstract(models.Model):
             price = Currency.get_default_currency().get_price(price)
         return mark_safe(str(Currency.get_default_currency().show_string) % price)
 
-    # TODO fix per-session independence
     @staticmethod
     def get_default_currency():
-        if not Currency.current_currency:
-            Currency.current_currency = Currency.get_default_currency_notoverloadable()
-        return Currency.current_currency
+        currency = _current_currency.get()
+        if not currency:
+            currency = Currency.get_default_currency_notoverloadable()
+            _current_currency.set(currency)
+        return currency
 
     @staticmethod
     def set_default_currency(currency):
-        Currency.current_currency = currency
+        _current_currency.set(currency)
+
+    @staticmethod
+    @contextmanager
+    def override(currency):
+        """Activate ``currency`` for the block, then put the previous one back."""
+        previous = _current_currency.get()
+        _current_currency.set(currency)
+        try:
+            yield currency
+        finally:
+            _current_currency.set(previous)
 
     @staticmethod
     def get_default_currency_notoverloadable():
